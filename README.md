@@ -64,6 +64,14 @@ requests and issues (plus metadata read). The token stays on your host and never
 a member's declared tools decide what it may call, and the token's own scope decides what a call can reach, so keep it
 as narrow as the work needs.
 
+### Host isolation
+
+`environment.isolation: "host"` runs a crew without VMs: each member's tools act directly on this machine, in a
+fresh workspace directory under the crew's runtime folder seeded from the repository revision, with the host's
+toolchain. Use it when the work needs tools the guest lacks. It is not a security boundary: a member runs as you,
+with your network and files. Its shell does not inherit `HALL_GITHUB_TOKEN` or other secret-named variables, and
+GitHub work still goes through the host-side suite. The default is `"sandbox"`.
+
 ## Use
 
 Ask Pi to start a crew (it uses `start_crew`; `crew_route` picks specialists for paths). Name a `model` as

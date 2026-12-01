@@ -4,7 +4,7 @@ const task = (value) => String(value || "").trim() || "—";
 export function assemblyCardData(prepared, input) {
   return {
     runId: prepared.runId,
-    environment: input.environment?.microvm ?? "auto",
+    environment: input.environment?.isolation === "host" ? "host" : (input.environment?.microvm ?? "auto"),
     members: prepared.agents.map((actor, index) => {
       const member = input.members[index];
       return {

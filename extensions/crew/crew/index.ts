@@ -58,7 +58,13 @@ const parameters = Type.Object({
   resultSummaryMaxBytes: Type.Optional(Type.Integer({ minimum: 512, maximum: 50000 })),
   environment: Type.Optional(
     Type.Object({
-      microvm: Type.Union([Type.Literal("auto"), Type.Literal("gondolin")]),
+      microvm: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("gondolin")])),
+      isolation: Type.Optional(
+        Type.Union([Type.Literal("sandbox"), Type.Literal("host")], {
+          description:
+            "sandbox (default): each member in its own VM. host: no VM, tools run on this machine in a per-member workspace (trusted work only).",
+        }),
+      ),
       repository: Type.Optional(
         Type.Object({
           repo: Type.String(),
