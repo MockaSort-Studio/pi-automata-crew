@@ -1,4 +1,5 @@
 import { mkdirSync } from "node:fs";
+import { posix } from "node:path";
 import { MemoryProvider, RealFSProvider } from "@earendil-works/gondolin";
 import { createGuestNetwork } from "../env-runtime/lib/guest-network.mjs";
 import { GUEST_WORKSPACE } from "../env-runtime/lib/gondolin-worker-paths.mjs";
@@ -113,10 +114,17 @@ export function createEnvironment({
   return api;
 }
 
-// A real directory cannot be written through a file created read-only: the provider creates the file with the
-// requested mode, then reopens it by path to write the content, which fails for modes like git objects' 0444.
-// Write with owner write permission first, then apply the requested mode.
-function writableFirst(provider) {
+// Adapts a RealFSProvider to what the host-side suites expect from the VM's MemoryProvider:
+// - Paths are normalized: Git operations build paths such as "//." (dir "/" joined with "."), which the memory
+//   provider accepts and the real provider rejects with ENOENT.
+// - A file cannot be written through a file created read-only: the provider creates the file with the requested
+//   mode, then reopens it by path to write the content, which fails for modes like git objects' 0444. It is
+//   written with owner write permission first, then given the requested mode.
+// Which arguments are workspace paths: the first by default; both for two-path methods; only the link path for
+// symlink (its target is stored as given).
+const PATH_ARGUMENTS = { symlink: [1], rename: [0, 1], copyFile: [0, 1], link: [0, 1] };
+const normalized = (value) => (typeof value === "string" && value.startsWith("/") ? posix.normalize(value) : value);
+function hostWorkspace(provider) {
   const writeFile = async (path, data, options) => {
     const mode = options && typeof options === "object" ? options.mode : undefined;
     if (mode === undefined || mode & 0o200) return provider.writeFile(path, data, options);
@@ -125,9 +133,14 @@ function writableFirst(provider) {
   };
   return new Proxy(provider, {
     get(target, name) {
-      if (name === "writeFile") return writeFile;
-      const value = Reflect.get(target, name, target);
-      return typeof value === "function" ? value.bind(target) : value;
+      const value = name === "writeFile" ? writeFile : Reflect.get(target, name, target);
+      if (typeof value !== "function") return value;
+      const positions = PATH_ARGUMENTS[name] ?? [0];
+      return (...args) =>
+        value.apply(
+          target,
+          args.map((arg, index) => (positions.includes(index) ? normalized(arg) : arg)),
+        );
     },
   });
 }
@@ -137,7 +150,7 @@ function writableFirst(provider) {
 // and the member's built-in tools act on it directly. Nothing here is a security boundary.
 export function createHostEnvironment({ root, seed }) {
   mkdirSync(root, { recursive: true });
-  const workspace = writableFirst(new RealFSProvider(root));
+  const workspace = hostWorkspace(new RealFSProvider(root));
   let seeded;
   const ready = () => {
     seeded ??= Promise.resolve(seed?.(workspace)).catch((error) => {

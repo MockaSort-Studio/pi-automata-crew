@@ -6,6 +6,14 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0-beta.3] - 2026-12-02
+
+### Fixed
+
+- Host isolation: GitHub Git operations (status, checkout, stage, commit, push) and salvage failed with
+  `ENOENT: lstat '.'`. The Git layer builds paths such as `//.`, which the VM's in-memory workspace accepts and a
+  real directory rejected; host workspace paths are now normalized.
+
 ## [0.1.0-beta.2] - 2026-12-02
 
 ### Fixed

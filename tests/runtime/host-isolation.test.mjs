@@ -158,3 +158,41 @@ test("a host-isolated member works in its seeded workspace on this machine, with
   assert.match(seen, /token=\[\]/);
   assert.match(server.requests[0], /Isolation: host/);
 });
+
+test("git operations work on a host workspace as they do on the VM's", async (t) => {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const git = (await import("isomorphic-git")).default;
+  const { writeSeedArchive } = await import("../../extensions/crew/env-runtime/lib/repository-seed-archive.mjs");
+  const { populateRepositoryWorkspace } = await import(
+    "../../extensions/crew/env-runtime/lib/repository-workspace.mjs"
+  );
+  const { workspaceFs } = await import("../../extensions/crew/runner/workspace-fs.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "crew-host-git-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const tree = join(dir, "tree");
+  mkdirSync(tree);
+  const run = (...args) => execFileSync("git", args, { cwd: tree, stdio: "pipe" }).toString().trim();
+  run("init", "-q", "-b", "main");
+  writeFileSync(join(tree, "README.md"), "hello\n");
+  run("add", "README.md");
+  run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init");
+  const revision = run("rev-parse", "HEAD");
+  const environment = createHostEnvironment({
+    root: join(dir, "workspace"),
+    seed: (workspace) => populateRepositoryWorkspace(workspace, writeSeedArchive(tree, revision)),
+  });
+  await environment.ready();
+  // The suite's view: dir "/" over the provider, which yields paths such as "//." and "//README.md".
+  const fs = workspaceFs(environment.workspace);
+  assert.deepEqual(await git.statusMatrix({ fs, dir: "/" }), [["README.md", 1, 1, 1]]);
+  await environment.workspace.writeFile("/notes.txt", "/etc/not-a-path\n");
+  assert.equal(readFileSync(join(dir, "workspace", "notes.txt"), "utf8"), "/etc/not-a-path\n", "content untouched");
+  await git.add({ fs, dir: "/", filepath: "notes.txt" });
+  const oid = await git.commit({ fs, dir: "/", message: "notes", author: { name: "m", email: "m@m" } });
+  assert.equal((await git.log({ fs, dir: "/", depth: 1 }))[0].oid, oid);
+  assert.deepEqual(await git.statusMatrix({ fs, dir: "/" }), [
+    ["README.md", 1, 1, 1],
+    ["notes.txt", 1, 1, 1],
+  ]);
+});
