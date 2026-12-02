@@ -1,4 +1,5 @@
-import { MemoryProvider } from "@earendil-works/gondolin";
+import { mkdirSync } from "node:fs";
+import { MemoryProvider, RealFSProvider } from "@earendil-works/gondolin";
 import { createGuestNetwork } from "../env-runtime/lib/guest-network.mjs";
 import { GUEST_WORKSPACE } from "../env-runtime/lib/gondolin-worker-paths.mjs";
 import { chooseVmm } from "../env-runtime/lib/guest-vmm.mjs";
@@ -110,4 +111,33 @@ export function createEnvironment({
     },
   };
   return api;
+}
+
+// Host isolation: the same environment shape without a VM. The workspace is a real directory on this machine
+// (`root`), exposed to the host-side suites through the same provider interface as the VM's private workspace,
+// and the member's built-in tools act on it directly. Nothing here is a security boundary.
+export function createHostEnvironment({ root, seed }) {
+  mkdirSync(root, { recursive: true });
+  const workspace = new RealFSProvider(root);
+  let seeded;
+  const ready = () => {
+    seeded ??= Promise.resolve(seed?.(workspace)).catch((error) => {
+      seeded = undefined;
+      throw error;
+    });
+    return seeded;
+  };
+  return {
+    isolation: "host",
+    localCwd: root,
+    workspace,
+    ready,
+    isRunning: () => false,
+    cancelIdle: () => {},
+    armIdle: () => {},
+    withVm: () => Promise.reject(new Error("Host isolation has no VM")),
+    // The workspace directory is kept after the member ends, for inspection.
+    release: async () => {},
+    close: async () => {},
+  };
 }

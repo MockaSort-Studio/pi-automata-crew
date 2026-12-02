@@ -71,3 +71,27 @@ export function routedToolsExtension(environment) {
     });
   };
 }
+
+// Environment variables a host-isolated member's shell never inherits: the Crew credential, the crew's own
+// channel and model provider keys stay with the host process. The member still runs as this user, so this
+// is hygiene, not isolation.
+const SECRET_ENV = /TOKEN|SECRET|PASSWORD|API_KEY|CREDENTIAL|^PI_CREW_|^PI_SDK_/i;
+export const hostShellEnv = (env) => Object.fromEntries(Object.entries(env).filter(([name]) => !SECRET_ENV.test(name)));
+
+// Host isolation: Pi's built-in tools act in the member's workspace directory (its cwd) on this machine. Only
+// bash is replaced, to keep the crew shell policy and to drop secrets from the command's environment.
+export function hostToolsExtension(environment) {
+  const bash = createBashTool(environment.localCwd, {
+    spawnHook: (context) => ({ ...context, env: hostShellEnv(context.env) }),
+  });
+  return (pi) => {
+    pi.registerTool({
+      ...bash,
+      execute: (id, params, signal, onUpdate) => {
+        const rejection = evaluateShellCommand(params.command);
+        if (rejection) return Promise.resolve({ content: [{ type: "text", text: rejection.message }], isError: true });
+        return bash.execute(id, params, signal, onUpdate);
+      },
+    });
+  };
+}

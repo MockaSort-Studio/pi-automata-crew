@@ -1,6 +1,6 @@
 {
   "name": "@mockasort-studio/pi-automata-crew",
-  "version": "0.1.0-beta.0",
+  "version": "0.1.0-beta.1",
   "description": "Dispatch role-based agents from Pi: each runs in its own VM, work lands as draft pull requests that must pass CI.",
   "license": "GPL-3.0-only",
   "engines": {

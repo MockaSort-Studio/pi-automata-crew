@@ -42,13 +42,14 @@ export function buildLaunchSpec({ config, directory, env = process.env }) {
       dependsOn: plan.get(agent.name)?.dependsOn ?? [],
     };
   });
-  const { repository } = config.environment ?? {};
+  const { repository, isolation } = config.environment ?? {};
   return {
     warnings,
     spec: {
       runId: config.runId,
       crewDir: directory,
       ...(repository ? { repository } : {}),
+      ...(isolation === "host" ? { isolation } : {}),
       members,
     },
   };

@@ -6,6 +6,16 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0-beta.1] - 2026-12-01
+
+### Added
+
+- Host isolation: `start_crew` takes `environment.isolation`, `"sandbox"` (default, one Gondolin VM per member) or
+  `"host"`. In host isolation members run without a VM: each works in a fresh workspace directory seeded from the
+  pinned revision, with the host's toolchain, and the VM preflight is skipped. It is not a security boundary; the
+  member's shell does not inherit `HALL_GITHUB_TOKEN` or other secret-named variables, and GitHub operations still
+  run on the host through the suite.
+
 ## [0.1.0-beta.0] - 2026-11-13
 
 First beta. What the Crew does:

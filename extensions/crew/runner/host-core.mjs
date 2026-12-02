@@ -58,11 +58,12 @@ export function createHostCore({ send, deps = {} }) {
     }
   }
 
-  async function startCrew({ runId, crewDir, repository, members, maxParallel, idleMs }) {
+  async function startCrew({ runId, crewDir, repository, isolation, members, maxParallel, idleMs }) {
     const { activity, live, crew, dispatcher } = await validateCrewLaunch({
       runId,
       crewDir,
       repository,
+      isolation,
       members,
       maxParallel,
       idleMs,
@@ -100,7 +101,9 @@ export function createHostCore({ send, deps = {} }) {
       }
 
       const warnings = crew.github && githubCatalogWarning ? [githubCatalogWarning] : [];
-      if (members.some((member) => member.tools?.includes("bash"))) {
+      if (crew.isolation === "host")
+        warnings.push("Host isolation: members run on this machine without a VM; this is not a security boundary.");
+      if (crew.isolation !== "host" && members.some((member) => member.tools?.includes("bash"))) {
         try {
           const sources = await d.prepareDependencySources();
           warnings.push(...sources.failures.map((failure) => `Guest dependency source: ${failure}`));

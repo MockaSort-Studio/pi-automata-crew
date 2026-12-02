@@ -38,6 +38,7 @@ export async function validateCrewLaunch({
   runId,
   crewDir,
   repository,
+  isolation,
   members,
   maxParallel,
   idleMs,
@@ -78,7 +79,9 @@ export async function validateCrewLaunch({
     });
   // Every native tool acts in the member's VM: if this machine cannot run one, the launch fails now, with the
   // reason, instead of each member failing when it first touches a tool.
-  if (members.some((member) => member.tools?.length)) {
+  if (isolation !== undefined && isolation !== "host") throw new Error(`Unsupported Crew isolation: ${isolation}`);
+  // In host isolation there is no VM to check.
+  if (isolation !== "host" && members.some((member) => member.tools?.length)) {
     try {
       await preflight();
     } catch (error) {
@@ -88,7 +91,7 @@ export async function validateCrewLaunch({
   const activity = new Map();
   // Running totals per member, for Main's footer: they grow while a member works, not only when it reports.
   const live = new Map(members.map((member) => [member.handle, emptyLive()]));
-  const crew = { runId, dir: crewDir, repository, idleMs, settings: undefined };
+  const crew = { runId, dir: crewDir, repository, isolation, idleMs, settings: undefined };
   const dispatcher = createDispatcher({
     members,
     maxParallel,

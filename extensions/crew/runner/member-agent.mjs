@@ -4,11 +4,11 @@ import { repositoryContext } from "../env-runtime/lib/repository-context.mjs";
 import { populateRepositoryWorkspace } from "../env-runtime/lib/repository-workspace.mjs";
 import { createAgentRun } from "./agent-run.mjs";
 import { verifyPullRequest } from "./ci-verify.mjs";
-import { createEnvironment } from "./environment.mjs";
+import { createEnvironment, createHostEnvironment } from "./environment.mjs";
 import { prepareDependencyMount } from "./dependency-mount.mjs";
-import { verificationFacts } from "./verification-facts.mjs";
+import { hostVerificationFacts, verificationFacts } from "./verification-facts.mjs";
 import { createSuiteOperations, githubSuiteExtension } from "./github-suite.mjs";
-import { routedToolsExtension } from "./routing-extension.mjs";
+import { hostToolsExtension, routedToolsExtension } from "./routing-extension.mjs";
 import { salvage } from "./salvage.mjs";
 
 const GITHUB_SUITE = "collaboration/pi-github-tools";
@@ -37,7 +37,12 @@ export async function disposeMember(run, environment) {
 // suite on the host if it was granted, and, only if it may write, a host-side rescue of its work.
 // `crew`: { runId, dir, repository?, seedArchive?, github?: { module, token }, modelRuntime, idleMs }
 export async function createMemberAgent({ member, crew, onEvent, prepareSources = prepareDependencyMount }) {
-  const cwd = join(crew.dir, "agents", member.handle, "cwd");
+  const host = crew.isolation === "host";
+  // In host isolation the member's cwd is its workspace: a fresh directory for each agent, so a recovered
+  // member starts from the seed (as a fresh VM would) and earlier work stays on disk for inspection.
+  const cwd = host
+    ? join(crew.dir, "agents", member.handle, `workspace-${Date.now()}`)
+    : join(crew.dir, "agents", member.handle, "cwd");
   mkdirSync(cwd, { recursive: true });
   const repository = crew.repository
     ? repositoryContext({ ...crew.repository, branch: `crew/${crew.runId}/${member.handle}` })
@@ -51,21 +56,26 @@ export async function createMemberAgent({ member, crew, onEvent, prepareSources 
   const operations = granted?.operations ?? [];
   const hasBash = member.tools.includes("bash");
   let sources;
-  if (hasBash) {
+  if (hasBash && !host) {
     try {
       sources = await prepareSources();
     } catch {
       sources = { available: [], failures: ["Verified dependency source mount unavailable"] };
     }
   }
-  const environment = createEnvironment({
-    dependencySources: sources?.provider,
-    localCwd: cwd,
-    label: member.handle,
-    idleMs: crew.idleMs,
-    seed: crew.seedArchive ? (workspace) => populateRepositoryWorkspace(workspace, crew.seedArchive) : undefined,
-  });
-  const extensionFactories = [routedToolsExtension(environment)];
+  const seed = crew.seedArchive ? (workspace) => populateRepositoryWorkspace(workspace, crew.seedArchive) : undefined;
+  const environment = host
+    ? createHostEnvironment({ root: cwd, seed })
+    : createEnvironment({
+        dependencySources: sources?.provider,
+        localCwd: cwd,
+        label: member.handle,
+        idleMs: crew.idleMs,
+        seed,
+      });
+  // The host tools act on the workspace directly, so it is seeded before the first turn.
+  if (host) await environment.ready();
+  const extensionFactories = [host ? hostToolsExtension(environment) : routedToolsExtension(environment)];
   if (github)
     extensionFactories.push(
       githubSuiteExtension({
@@ -81,7 +91,7 @@ export async function createMemberAgent({ member, crew, onEvent, prepareSources 
     cwd,
     model: member.model,
     thinking: member.thinking,
-    instructions: `${member.instructions ?? ""}\n\n${verificationFacts(sources, hasBash)}`,
+    instructions: `${member.instructions ?? ""}\n\n${host ? hostVerificationFacts(cwd, hasBash) : verificationFacts(sources, hasBash)}`,
     tools: [...member.tools, ...operations],
     extensionFactories,
     sessionDir: join(crew.dir, "agents", member.handle, "sessions"),
