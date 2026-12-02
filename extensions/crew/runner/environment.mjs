@@ -113,12 +113,31 @@ export function createEnvironment({
   return api;
 }
 
+// A real directory cannot be written through a file created read-only: the provider creates the file with the
+// requested mode, then reopens it by path to write the content, which fails for modes like git objects' 0444.
+// Write with owner write permission first, then apply the requested mode.
+function writableFirst(provider) {
+  const writeFile = async (path, data, options) => {
+    const mode = options && typeof options === "object" ? options.mode : undefined;
+    if (mode === undefined || mode & 0o200) return provider.writeFile(path, data, options);
+    await provider.writeFile(path, data, { ...options, mode: mode | 0o200 });
+    await provider.chmod(path, mode);
+  };
+  return new Proxy(provider, {
+    get(target, name) {
+      if (name === "writeFile") return writeFile;
+      const value = Reflect.get(target, name, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
 // Host isolation: the same environment shape without a VM. The workspace is a real directory on this machine
 // (`root`), exposed to the host-side suites through the same provider interface as the VM's private workspace,
 // and the member's built-in tools act on it directly. Nothing here is a security boundary.
 export function createHostEnvironment({ root, seed }) {
   mkdirSync(root, { recursive: true });
-  const workspace = new RealFSProvider(root);
+  const workspace = writableFirst(new RealFSProvider(root));
   let seeded;
   const ready = () => {
     seeded ??= Promise.resolve(seed?.(workspace)).catch((error) => {
