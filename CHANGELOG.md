@@ -6,6 +6,13 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0-beta.2] - 2026-12-02
+
+### Fixed
+
+- Host isolation: seeding a member's workspace failed with `EACCES` on read-only files such as git objects
+  (`0444`). Files are now written with owner write permission first, then given their seeded mode.
+
 ## [0.1.0-beta.1] - 2026-12-01
 
 ### Added

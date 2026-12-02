@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -115,6 +115,9 @@ test("a host-isolated member works in its seeded workspace on this machine, with
   const tree = join(dir, "tree");
   mkdirSync(tree);
   writeFileSync(join(tree, "seeded.txt"), "from the seed\n");
+  // Git objects are read-only: the seed must still write them into a real directory.
+  mkdirSync(join(tree, ".git", "objects", "01"), { recursive: true });
+  writeFileSync(join(tree, ".git", "objects", "01", "5d13"), "object\n", { mode: 0o444 });
   let prepared = false;
   agent = await createMemberAgent({
     prepareSources: async () => ((prepared = true), { available: [], failures: [] }),
@@ -141,6 +144,9 @@ test("a host-isolated member works in its seeded workspace on this machine, with
   const root = agent.environment.localCwd;
   assert.ok(root.startsWith(join(dir, "agents", "developer-panoramix-00", "workspace-")));
   assert.ok(existsSync(join(root, "made.txt")), "bash ran in the workspace on the host");
+  const object = join(root, ".git", "objects", "01", "5d13");
+  assert.equal(readFileSync(object, "utf8"), "object\n");
+  assert.equal(statSync(object).mode & 0o777, 0o444, "the seeded mode is kept");
   const seen = server.requests
     .flatMap((body) =>
       JSON.parse(body)
